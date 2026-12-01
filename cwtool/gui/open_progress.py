@@ -79,7 +79,14 @@ class OpenProgress(QWidget):
         buttons.addWidget(self.cancel_button)
         buttons.addStretch(1)
         layout.addLayout(buttons)
-        outer.addWidget(box, 0, Qt.AlignHCenter)
+        # Centred between stretches, not by an alignment flag: a widget placed with an alignment gets only its size hint, so
+        # the box stayed narrow and the wrapped lines were cut; between stretches it takes up to its maximum width and the
+        # height its wrapped lines need at that width.
+        centred = QHBoxLayout()
+        centred.addStretch(1)
+        centred.addWidget(box, 100)
+        centred.addStretch(1)
+        outer.addLayout(centred)
         outer.addStretch(2)
         self.states: dict = {}
         self._started = time.monotonic()
