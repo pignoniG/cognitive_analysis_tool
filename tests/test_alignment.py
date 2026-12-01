@@ -175,3 +175,55 @@ def test_a_real_recording_folder_with_its_logs(tmp_path):
     al, message = alignment.find(rec, video)
     assert al is not None, message
     assert al.offset == pytest.approx(-0.3, abs=0.04) and al.n >= 8
+
+
+GRID = [(0, 0), (-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0)]
+
+
+def _gaze_check_recording(folder, behind, first=200.0, length=600.0, place_s=3.0, rate=200.0, follow=True):
+    """A recording ``length`` s long whose run file logs the gaze check's 9 places from ``first`` s (on the presenter's
+    computer's clock); the tracker's clock is ``behind`` s behind the computer's, so the gaze reaches each place
+    SACCADE_LATENCY after its logged onset less ``behind``. Elsewhere the gaze wanders over a few fixations."""
+    folder.mkdir(parents=True, exist_ok=True)
+    rows = ["# tool: test", "time,duration,r,g,b,label,onset_unix_ms,phase,target_u,target_v,target_x,target_y,"
+            "target_az_deg,target_el_deg", f"0,{first},128,128,128,Gray,{EPOCH * 1000:.0f},light,,,,,,"]
+    for k, (u, v) in enumerate(GRID):
+        t = first + place_s * k
+        rows.append(f"{t},{place_s},128,128,128,Gaze target {k + 1},{(EPOCH + t) * 1000:.0f},gaze,{u},{v},,,{u * 15},"
+                    f"{-v * 12}")
+    (folder / "calibration_run_test.csv").write_text("\n".join(rows) + "\n")
+    rng = np.random.default_rng(1)
+    time = np.arange(0, length, 1 / rate)
+    gaze = np.full((len(time), 2), 0.5)
+    for s in np.arange(0, length, 0.7):                    # fixations elsewhere, a few degrees apart
+        gaze[time >= s] = 0.5 + rng.normal(0, 0.05, 2)
+    if follow:
+        for k, (u, v) in enumerate(GRID):
+            on = first + place_s * k - behind + alignment.SACCADE_LATENCY
+            gaze[(time >= on) & (time < on + place_s)] = (0.5 + 0.15 * u, 0.5 + 0.12 * v)
+    else:
+        gaze[(time >= first - behind) & (time < first - behind + 9 * place_s)] = 0.5
+    gaze = gaze + rng.normal(0, 0.003, gaze.shape)
+    return Recording(name="synthetic", profile=varjo.PROFILE, folder=folder, time=time, epoch_start=EPOCH,
+                     pupil_left=np.full(len(time), 3.0), pupil_right=np.full(len(time), 3.0), gaze=gaze)
+
+
+@pytest.mark.parametrize("behind", [3.0, 27.0, -95.0])
+def test_the_gaze_check_gives_the_clocks_difference_however_far_apart(tmp_path, behind):
+    """The tracker's phone may be far from the presenter's computer (27 s on 1 December 2026, open issue 67): the gaze
+    check's saccades are looked for over the whole recording."""
+    rec = _gaze_check_recording(tmp_path / "rec", behind)
+    logged = alignment.LogAlignment(offset=1.0, uncertainty=0.005, sd=0.01, n=20, candidates=20, drift_per_min=0.0,
+                                    span=100.0, source="run file", moves="pupil")
+    found, message = alignment.estimate_from_gaze(rec, logged)
+    assert found is not None, message
+    assert found.source == alignment.GAZE_SOURCE and found.n >= alignment.GAZE_MIN_SACCADES
+    assert found.offset == pytest.approx(logged.offset + behind, abs=0.02)     # the pupil moves by the phone's lag
+
+
+def test_a_gaze_that_does_not_follow_the_places_gives_no_clocks(tmp_path):
+    rec = _gaze_check_recording(tmp_path / "rec", 27.0, follow=False)
+    logged = alignment.LogAlignment(offset=1.0, uncertainty=0.005, sd=0.01, n=20, candidates=20, drift_per_min=0.0,
+                                    span=100.0, source="run file", moves="pupil")
+    found, message = alignment.estimate_from_gaze(rec, logged)
+    assert found is None and "does not follow" in message

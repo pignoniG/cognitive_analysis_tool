@@ -158,7 +158,7 @@ def pipeline_export(w, out):
 
 def test_the_gaze_check_is_shown_with_the_scene_video(app, tmp_path):
     """A Varjo recording whose capture shows the gaze check's dot and whose folder holds the run file: the scene video's
-    panel says how far the gaze was from the dots (the synthetic gaze stays at the centre, so the places disagree)."""
+    panel says how the gaze compares with the dots (the synthetic gaze stays at the centre, so it did not follow them)."""
     import shutil
     from test_gazecheck import _write
     folder = write_varjo_recording(tmp_path / "varjo", [128] * 25, seconds_per_level=1.0, fps=30, size=(320, 240))
@@ -173,8 +173,8 @@ def test_the_gaze_check_is_shown_with_the_scene_video(app, tmp_path):
         assert w.video is None and w.open_panel.states["analyse"] == "pending"
         w.gaze_window.accept()
         assert wait_for(app, lambda: w.video is not None and w.gaze_check is not None)
-        assert "gaze check: 9 of 9 places" in w.video_label.text()
-        assert w.recording.gaze_check["found"] == 9
+        assert "the gaze did not follow the dots" in w.video_label.text()
+        assert w.recording.gaze_check["found"] == 9 and w.recording.gaze_check["offset_deg"] is None
     finally:
         w.close()
 
@@ -189,8 +189,10 @@ def _gaze_check_recording(tmp_path):
     return folder
 
 
-def test_the_gaze_correction_window_shows_the_offset_live_and_its_confirmation_is_kept(app, tmp_path):
+def test_the_gaze_correction_window_shows_the_offset_live_and_its_confirmation_is_kept(app, tmp_path, monkeypatch):
     from cwtool import gazecheck
+    # the synthetic gaze stays at the centre, which the check would call not followed; the window's workings are tested here
+    monkeypatch.setattr(gazecheck, "MIN_FOLLOW", 0.0)
     folder = _gaze_check_recording(tmp_path)
     w = MainWindow()
     try:

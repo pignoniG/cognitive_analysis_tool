@@ -32,6 +32,10 @@ When the recording's folder (or its scene video's) holds a run file with a gaze 
    directions instead, in the head's degrees: no assumed field of view enters, and a place whose dot is not found in the video
    still counts. Reported with the median error before and after moving the gaze by it, and the places' spread around it:
    more than 2° means one shift does not fit them all (the mapping is off by more than a shift). At least 3 places are needed.
+   When the gaze hardly moves between the places (its spread over them under a quarter of the dots'), no offset is proposed
+   and a note says the gaze did not follow the dots: either the participant did not follow them, or the gaze was read at
+   the wrong time because the tracker's clock is far from the presenter's computer's and the recording could not be placed
+   by the gaze check's saccades (open issue 67; an offset taken then would be wrong by the whole grid).
 
 5. **The video's projection (VR).** The dots found sit at known directions, so they measure where the head's directions fall
    in the video: a pinhole's centre and focal length on each axis, fitted to the dots (at least 5, spanning both axes, within
@@ -68,7 +72,8 @@ picture. The export records it under `gaze offset (deg, right, down)`, and every
 The dot must be the only thing that changes between the places: a head-fixed dot in a headset's capture, or a monitor seen by
 glasses' scene camera with the head still. A head that moves shifts the background and lowers the dots' contrast; those places
 are left out. Tested on synthetic videos and on one Quest recording over Link (23 November 2026: 9 of 9 dots found, gaze 2.8°
-off the directions, 0.7° after the offset).
+off the directions, 0.7° after the offset), and on the first two participants (1 December 2026, the phone 27 s behind the
+presenter's computer: 3.3° and 9.5° off, 1.6° and 0.9° after the offset).
 
 The gaze check also places the pupil in time when the video has a clock of its own (a Quest capture): the gaze's saccades to
 the dots give the difference between the presenter's computer's clock and the tracker's ([log alignment](log-alignment.md)).

@@ -53,6 +53,7 @@ NOISE_FLOOR = 1.0       # grey levels: the noise is never taken as smaller (a cl
 MIN_PROJECTION_DOTS = 5         # dots at known directions needed to measure the video's projection
 MAX_PROJECTION_RESIDUAL = 0.01  # normalised widths: a projection that leaves the dots further off is not trusted
 PROJECTION_NOTE = (2.0, 0.01)   # deg of field, normalised centre: a measured projection this far from the one in use is news
+MIN_FOLLOW = 0.25       # the gaze's spread over the places as a share of the dots' below which it did not follow them
 
 
 @dataclass
@@ -95,6 +96,12 @@ class GazeCheck:
     projection: Optional[tuple] = None  # the video's projection measured from the dots (cx, cy, fx, fy), when it could be
     projection_residual: float = float("nan")   # normalised: the dots' median distance from the fitted projection
     projection_used: Optional[tuple] = None     # the projection the gaze was placed with
+    follow: float = float("nan")       # the gaze's spread over the places as a share of the dots' (1: it went as far)
+
+    @property
+    def followed(self) -> bool:
+        """False when the gaze hardly moved between the places: no offset is proposed then."""
+        return not (self.follow < MIN_FOLLOW)
 
     @property
     def found(self) -> int:
@@ -106,6 +113,9 @@ class GazeCheck:
     def summary(self) -> str:
         applied = (f" (with the session's offset of {self.applied_deg[0]:+.1f}° right, {self.applied_deg[1]:+.1f}° down "
                    "applied)") if self.applied_deg else ""
+        if not self.followed:
+            return (f"gaze check{applied}: the gaze did not follow the dots (it moved {self.follow:.0%} as far as they did "
+                    f"over {self.found} of {len(self.places)} places); no offset proposed")
         if self.offset_deg is None:
             return f"gaze check{applied}: {self.found} of {len(self.places)} places usable, too few for an offset"
         dx, dy = self.offset_deg
@@ -284,6 +294,20 @@ def check(rec: Recording, run_file: Optional[Path] = None, dot_deg: float = 1.6)
                          applied_deg=rec.gaze_offset, reference=kind, projection=measured,
                          projection_residual=residual, projection_used=proj.as_tuple()), f"only {len(usable)} places usable"
     seen = np.array([p.gaze_deg for p in usable])
+    # A gaze that hardly moves between places did not follow the dots (or is read at the wrong time: clocks far apart,
+    # open issue 67); an offset from it would be wrong, so none is proposed.
+    reach = float(np.sqrt(np.var(reference, axis=0).sum()))
+    follow = float(np.sqrt(np.var(seen, axis=0).sum()) / reach) if reach > 0 else float("nan")
+    if follow < MIN_FOLLOW:
+        notes.append(f"The gaze hardly moved between the places ({follow:.0%} of the dots' spread): the participant did not "
+                     "follow the dots, or the gaze was read at the wrong time (the tracker's clock far from the "
+                     "presenter's computer's, and the recording not aligned by the gaze check's saccades). No offset is "
+                     "proposed.")
+        diffs_deg = reference - seen
+        before = float(np.median(np.hypot(*diffs_deg.T)))
+        return GazeCheck(places, None, None, float("nan"), before, float("nan"), run_file.name, notes,
+                         applied_deg=rec.gaze_offset, reference=kind, projection=measured, projection_residual=residual,
+                         projection_used=proj.as_tuple(), follow=follow), "the gaze did not follow the dots"
     diffs_deg = reference - seen
     offset_deg = tuple(float(v) for v in np.median(diffs_deg, axis=0))
     before = float(np.median(np.hypot(*diffs_deg.T)))
@@ -292,7 +316,7 @@ def check(rec: Recording, run_file: Optional[Path] = None, dot_deg: float = 1.6)
     offset = tuple(float(v) for v in (shift_gaze(centre, offset_deg, proj) - centre)[0])
     return GazeCheck(places, offset, offset_deg, after, before, after, run_file.name, notes,
                      applied_deg=rec.gaze_offset, reference=kind, projection=measured, projection_residual=residual,
-                     projection_used=proj.as_tuple()), "checked"
+                     projection_used=proj.as_tuple(), follow=follow), "checked"
 
 
 # The operator's gaze offset, per recording (session): how a tracker sits on the head, or in a headset, changes between

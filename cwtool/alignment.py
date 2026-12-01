@@ -70,7 +70,9 @@ PUPIL_MIN_CHANGES = 5        # large changes of the picture needed
 # With the calibration's gaze check, the pupil's clock is placed by the gaze's saccades to the dots (:func:`estimate_from_gaze`).
 GAZE_SOURCE = "gaze check's saccades"
 SACCADE_LATENCY = 0.2        # s from a dot's onset in the run file to the gaze half-way to it (saccade latency and display)
-GAZE_LAGS = (-20.0, 20.0)    # s searched for the gaze's lag behind the run file's places
+GAZE_COARSE_STEP = 0.25     # s: the gaze's lag behind the run file's places is first searched over the whole recording
+GAZE_COARSE_BIN = 0.1       # s: the gaze is averaged over bins this long for that search
+GAZE_FINE_RANGE = 0.5       # s around the coarse lag searched at GAZE_LAG_STEP on the full gaze
 GAZE_LAG_STEP = 0.05
 GAZE_MIN_R = 0.7             # the gaze's correlation with the places (each axis) needed
 GAZE_MIN_SACCADES = 4
@@ -461,11 +463,13 @@ def _corr(a: np.ndarray, b: np.ndarray) -> float:
 
 def estimate_from_gaze(rec: Recording, logged: LogAlignment) -> tuple[Optional[LogAlignment], str]:
     """The offset of a video on a clock of its own from the calibration's gaze check: the gaze (on the tracker's clock) is
-    matched to the run file's places (on the computer's), first over GAZE_LAGS by its correlation with the places, then
-    saccade by saccade (when the gaze is half-way from the last place to the next). The median of those times after the
-    logged onsets, less SACCADE_LATENCY, is how far the tracker's clock is ahead of the computer's; with the run file's
-    own offset ``logged`` it places the pupil on the video. Unlike the pupil's response, a saccade's latency is short and
-    steady, so the offset is not confounded with the pupil's latency (open issue 61)."""
+    matched to the run file's places (on the computer's), first by its correlation with the places at every lag that
+    keeps the gaze check inside the recording (on GAZE_COARSE_BIN means, every GAZE_COARSE_STEP, then on the full gaze
+    within GAZE_FINE_RANGE), then saccade by saccade (when the gaze is half-way from the last place to the next). The
+    median of those times after the logged onsets, less SACCADE_LATENCY, is how far the tracker's clock is ahead of the
+    computer's; with the run file's own offset ``logged`` it places the pupil on the video. Unlike the pupil's response, a
+    saccade's latency is short and steady, so the offset is not confounded with the pupil's latency (open issue 61). The
+    whole recording is searched because a phone's clock can be far off: 27 s on 1 December 2026 (open issue 67)."""
     targets = _gaze_targets(rec)
     if len(targets) < GAZE_MIN_SACCADES + 1:
         return None, "no gaze check in the run file"
@@ -476,20 +480,38 @@ def estimate_from_gaze(rec: Recording, logged: LogAlignment) -> tuple[Optional[L
     dur = np.array([tg.duration if tg.duration and tg.duration > 0 else 2.0 for tg in targets])
     places = np.array([(tg.u, tg.v) for tg in targets], dtype=float)
     end = on[-1] + dur[-1]
-    use = (time >= on[0] + GAZE_LAGS[0]) & (time <= end + GAZE_LAGS[1]) & np.isfinite(gaze).all(axis=1)
+    use = np.isfinite(gaze).all(axis=1)
     if use.sum() < 200:
-        return None, "too little gaze during the gaze check"
+        return None, "too little gaze in the recording"
     ts, gs = time[use], gaze[use]
-    best_r, lag = -np.inf, None
-    for d in np.arange(GAZE_LAGS[0], GAZE_LAGS[1] + GAZE_LAG_STEP / 2, GAZE_LAG_STEP):
-        k = np.searchsorted(on, ts - d, side="right") - 1
-        inside = (k >= 0) & (ts - d < end)
-        if inside.sum() < 100:
-            continue
-        expected = places[k[inside]]
-        r = min(_corr(gs[inside, 0], expected[:, 0]), _corr(gs[inside, 1], expected[:, 1]))
-        if r > best_r:
-            best_r, lag = r, float(d)
+
+    def best_lag(t: np.ndarray, g: np.ndarray, lags: np.ndarray, min_samples: int) -> tuple[float, Optional[float]]:
+        best_r, best = -np.inf, None
+        for d in lags:
+            a, b = np.searchsorted(t, [on[0] + d, end + d])
+            if b - a < min_samples:
+                continue
+            k = np.searchsorted(on, t[a:b] - d, side="right") - 1
+            expected = places[k]
+            r = min(_corr(g[a:b, 0], expected[:, 0]), _corr(g[a:b, 1], expected[:, 1]))
+            if r > best_r:
+                best_r, best = r, float(d)
+        return best_r, best
+
+    # Coarse: the gaze's means over short bins, at every lag that keeps the gaze check inside the recording.
+    bins = np.floor((ts - ts[0]) / GAZE_COARSE_BIN).astype(int)
+    starts = np.flatnonzero(np.r_[True, np.diff(bins) > 0])
+    counts = np.diff(np.r_[starts, len(ts)])
+    tb = np.add.reduceat(ts, starts) / counts
+    gb = np.add.reduceat(gs, starts, axis=0) / counts[:, None]
+    lo, hi = ts[0] - on[0], ts[-1] - end
+    if hi < lo:
+        return None, "the recording is shorter than the gaze check"
+    best_r, lag = best_lag(tb, gb, np.arange(lo, hi + GAZE_COARSE_STEP / 2, GAZE_COARSE_STEP),
+                           int(0.5 * (end - on[0]) / GAZE_COARSE_BIN))
+    if lag is not None:          # fine: the full gaze around the coarse lag
+        best_r, lag = best_lag(ts, gs, np.arange(lag - GAZE_FINE_RANGE, lag + GAZE_FINE_RANGE + GAZE_LAG_STEP / 2,
+                                                 GAZE_LAG_STEP), 100)
     if lag is None or best_r < GAZE_MIN_R:
         return None, f"the gaze does not follow the gaze check's places (r {best_r:.2f})"
 

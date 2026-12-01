@@ -178,3 +178,22 @@ def test_a_confirmed_offset_is_kept_even_at_zero(tmp_path):
     assert gazecheck.offset_confirmed(tmp_path) and gazecheck.load_offset(tmp_path) is None
     gazecheck.save_offset(tmp_path, (1.5, -0.5), source="gaze check", confirmed=True)
     assert gazecheck.offset_confirmed(tmp_path) and gazecheck.load_offset(tmp_path) == (1.5, -0.5)
+
+
+def test_a_gaze_that_does_not_follow_the_dots_gives_no_offset(tmp_path):
+    """A gaze that stays on the centre (the participant did not follow, or the gaze was read at the wrong time: open issue
+    67) is said, and no offset is proposed or saved."""
+    rec = _write(tmp_path / "rec")
+    still = np.where(np.isfinite(rec.gaze), 0.5 + np.random.default_rng(2).normal(0, 0.004, rec.gaze.shape), np.nan)
+    rec = rec.__class__(**{**rec.__dict__, "gaze": still})
+    result, message = gazecheck.check(rec)
+    assert result is not None and message == "the gaze did not follow the dots"
+    assert not result.followed and result.follow < gazecheck.MIN_FOLLOW
+    assert result.offset_deg is None and result.total_offset_deg() is None
+    assert "did not follow the dots" in result.summary() and any("hardly moved" in n for n in result.notes)
+    assert result.error_before_deg > 10
+
+
+def test_a_gaze_that_follows_the_dots_is_said_to(tmp_path):
+    result, _ = gazecheck.check(_write(tmp_path / "rec"))
+    assert result.followed and result.follow == pytest.approx(1.0, abs=0.1)

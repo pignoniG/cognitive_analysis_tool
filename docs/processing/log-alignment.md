@@ -54,7 +54,10 @@ came before the light (the fitted latency went to zero and the fit got worse, 0.
   when a run file is next to the capture or the export;
 - **the pupil** (and the tracker's own events), when the run file has the [gaze check](gaze-check.md), by **the gaze's
   saccades** to its dots: the gaze (on the tracker's clock) is matched to the logged places (on the computer's), first by its
-  correlation with them over ±20 s, then saccade by saccade, at the moment it is half-way from one place to the next. The
+  correlation with them at every lag that keeps the gaze check inside the recording (first on 0.1 s means every 0.25 s,
+  then on the full gaze every 0.05 s within 0.5 s of the best), then saccade by saccade, at the moment it is half-way from
+  one place to the next. The whole recording is searched because a phone's clock can be far off (27 s on 1 December 2026,
+  open issue 67). The
   median of those moments after the logged onsets, less a saccade latency of 0.2 s, is how far the tracker's clock is ahead
   of the computer's; at least 4 saccades agreeing within 0.15 s (robust SD) are needed. A saccade's latency is short and
   steady, unlike the pupil's, so the pupil's offset is no longer confounded with its latency. On 23 November 2026 the 8

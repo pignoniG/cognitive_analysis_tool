@@ -1715,6 +1715,18 @@ is revised; they remain in the git history of this file.
   28 s on the lead-in grey adapt the pupil before the first light step. The run file's light sequence and its start
   (`calibration.run_start_unix`, which took the first row and would have placed the sequence at the tone) leave the gaze
   rows out, so run files in either order are read the same.
+- **First participants (1 December 2026, DBL01 and DBL02, Quest 3 over Link, Neon in its frame, validation task set A
+  with the gaze check first; Neon raw-data exports, pipeline 2.10.0, 200 Hz, 27.5 and 25.5 min):** the presenter's files
+  were in a `ValidationDocs` subfolder and were not found (issue 66). The pupil is in 88 % and 75 % of the samples; the
+  Neon itself reports none missing, the rest is its blinks with BLINK_PADDING (DBL02 blinked 30 to 50 times a minute in
+  the task blocks). **The phone's clock was about 27 s behind the presenter page's** (the page about 3 s behind the
+  server's, so the phone about 30 s behind the lab): the Neon's gaze traces the nine dots 26.8 and 27.0 s before the run
+  file's times. That is outside GAZE_LAGS (±20 s), so the gaze check's saccades were not found, the alignment fell back to
+  the run file alone (equal clocks assumed), and the gaze check then read the gaze 27 s late, on the centre after the
+  dots: 16.4° and 17.4° off, with no note (issue 67). With the whole recording searched (issue 67, fixed): the
+  capture lags the Neon's clock by 31.190 s (±0.008 s, 8 saccades) and 29.361 s (±0.023 s, 5 saccades); the gaze check
+  finds 9 and 8 of 9 places, 3.3° and 9.5° off, leaving 1.6° and 0.9° after +2.0° right, +2.6° down and +0.5° right,
+  +9.1° down. DBL02's measured projection (79° × 49°, straight ahead at 0.520, 0.388) matches LINK_PROJECTION.
 - **Status:** open (route, alignment, gaze check, the clocks from the saccades and the capture's projection implemented and tried on one Quest recording over Link; needs more recordings, and a renamed capture is not found).
 
 ### 62. The AS7341's timestamps lag its board's clock drift: about 0.19 s early
@@ -1867,3 +1879,38 @@ is revised; they remain in the git history of this file.
   to 128×; when the torch went away the gain rose to 256× and 512×, then the integration lengthened to 100 ms (the room
   a little brighter than in the first test, so 100 ms was enough). One saturated spectrum in all.
 - **Status:** tested on the board.
+
+### 66. The presenter's files in a subfolder of the session are not found
+
+- **Where:** `cwtool/alignment.py` (`_folders`), `cwtool/gazecheck.py` (`_run_file`), `calibration.find_recording_run_file`.
+- **Problem (1 December 2026, the first two Quest participants, issue 61):** the session folders came as the Neon export,
+  the Quest capture and a `ValidationDocs` folder with the validation task's files (event_log, visual_log, run file,
+  n-back log, clock offset, session.json). cwtool looks for them only in the export's folder and the capture's, so the
+  recordings opened with no presenter log: the capture could not be aligned (the pupil's response alone, r 0.03, was too
+  weak) and the gaze check was not run. With the files next to the capture both worked.
+- **Proposal:** either the lab procedure puts the presenter's files next to the capture (as the docs say), or cwtool
+  also looks one level down from the capture's folder for files named by the validation task (`*__visual_log.csv`,
+  `*__calibration_run_*.csv`), taking them only when their times overlap the recording, as for the capture.
+- **Status:** open.
+
+### 67. The gaze check's clock search is ±20 s, and when it fails the check reads the wrong stretch with no note
+
+- **Where:** `cwtool/alignment.py` (`GAZE_LAGS`, `PUPIL_LAGS`, `find`), `cwtool/gazecheck.py` (`check`, `GazeCheck.notes`).
+- **Problem (1 December 2026, DBL01 and DBL02, issue 61):** the Neon's phone was about 27 s behind the presenter page.
+  `estimate_from_gaze` searches only ±20 s and the pupil's response ±8 s, so both failed and `find` fell back to the run
+  file with equal clocks assumed. The gaze check then took the gaze 27 s after the dots, when the participant was back on
+  the centre, and reported "a further +1.5° right, +1.9° down would leave 15.7°" (DBL02: −0.8°, +10.0°) with no note;
+  `--save-gaze-offset` would have saved that offset. The fallback's own message (equal clocks assumed) is not shown by
+  the gaze check.
+- **Proposal:** search the gaze check's saccades over the whole overlap of the recording with the run file's places (the
+  nine 3 s places are distinctive; ±40 s found both pilots); and when the gaze's spread over the places is far below the
+  dots' (e.g. under a quarter), or the error after the offset stays above a few degrees, say that the gaze did not
+  follow the dots or the clocks are off, propose no offset, and repeat the alignment's fallback message.
+- **Now (1 December 2026):** `estimate_from_gaze` searches every lag that keeps the gaze check inside the recording
+  (correlation on 0.1 s means every 0.25 s, then on the full gaze every 0.05 s within 0.5 s); `GAZE_LAGS` is gone. The
+  gaze check measures how far the gaze moved over the places against the dots (`GazeCheck.follow`); under a quarter
+  (`MIN_FOLLOW`) it proposes no offset (so none can be saved), its summary says the gaze did not follow the dots and a
+  note names the two causes. On the two pilots, unchanged otherwise: aligned by the gaze check's 8 and 5 saccades (the
+  capture 31.190 s and 29.361 s behind the Neon's clock), 3.3° and 9.5° off, 1.6° and 0.9° after +2.0° right, +2.6° down
+  and +0.5° right, +9.1° down. Tests: a phone 3, 27 and −95 s off, a gaze that does not follow (alignment and gaze check).
+- **Status:** fixed in 2.0.
