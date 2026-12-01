@@ -70,6 +70,8 @@ Python 3.10 or newer, on Windows, macOS or Linux.
 ```bash
 git clone -b master_v2.0 https://github.com/pignoniG/cognitive_analysis_tool.git
 cd cognitive_analysis_tool
+python -m venv .venv                 # once: an environment of the tool's own
+source .venv/bin/activate            # Windows: .venv\Scripts\activate (again in every new terminal)
 pip install -e ".[gui,logger,hrv]"   # "gui" alone if you need neither the sensor logger nor heart rate variability
 
 cwtool-gui [path/to/recording]                                   # analysis app
