@@ -1914,3 +1914,99 @@ is revised; they remain in the git history of this file.
   capture 31.190 s and 29.361 s behind the Neon's clock), 3.3° and 9.5° off, 1.6° and 0.9° after +2.0° right, +2.6° down
   and +0.5° right, +9.1° down. Tests: a phone 3, 27 and −95 s off, a gaze that does not follow (alignment and gaze check).
 - **Status:** fixed in 2.0.
+
+### 68. Natural scenes are not compensated: ΔPD is 0.25–0.46 mm higher on them
+
+- **Where:** the luminance of a picture with structure (`cwtool/video.py`: the field and gaze-circle means,
+  `fixation_weight`); the validation task's scenes (four 360° panoramas, world-fixed in VR).
+- **Problem (3 December 2026, DBL01 and DBL02, Neon in a Quest 3, each with its own calibration fit, issue 61):** over
+  the steps inside the n-back blocks, a model of the step means with load level, visual type and a time trend gives the
+  scenes **+0.25 ± 0.08 mm (DBL01) and +0.46 ± 0.11 mm (DBL02)** of ΔPD against the constant field; the light steps
+  and the colours give −0.12 to +0.14 mm. The measured pupil falls by about 1 mm per tenfold luminance over the steps,
+  and ΔPD keeps no slope there (+0.04 and −0.00 mm per decade), so the uniform fields are compensated. By scene (both
+  participants, mean ΔPD): indoor +0.62, overcast +0.58, night +0.26, bright +0.14 mm: not in the scenes' luminance
+  order, so not light leaking through as on the fields. A ΔPD this large is above any load effect seen in the pilots
+  (about 0.1 mm), and it confounds the load comparison wherever the scenes are not evenly spread (validation repo,
+  open issue 16).
+- **Possible causes (none tested):** the field mean weighs a small bright sky as the pupil does not (the pupil follows
+  the central field more than the periphery); the gaze moves over a world-fixed scene, and the gaze circle's
+  luminance changes with it, which the fit's uniform fields never tested (`fixation_weight` is not fitted in XR);
+  a response to the content itself.
+- **Proposal:** (1) compare ΔPD on the scenes with the gaze-circle luminance alone (`fixation_weight` 1) and with a
+  centre-weighted field, on these two recordings; (2) for the paper, report the scenes separately from the fields until
+  this is settled; (3) leave them out of the load comparison in the analysis of the pilots.
+- **Comparison (4 December 2026, DBL01, DBL02 and DBL04, the third Quest pilot of 3 December with hand tracking off):**
+  each recording with its own calibration fit (`fit_options_by_default`) and its gaze check's offset applied (DBL01
+  +2.0° right, +2.6° down; DBL02 +0.5°, +9.1°; DBL04 +3.2°, +3.5°; 0.6–0.9° left after it); the same step model
+  (step means inside the n-back blocks, ΔPD ~ load + visual type + time), the fit's parameters kept and only the
+  luminance changed. Scene offset against the constant field, mm:
+
+  | Luminance | DBL01 | DBL02 | DBL04 |
+  |---|---|---|---|
+  | gaze circle 16.35°, weight 0.26 (now) | +0.31 ± 0.07 | +0.50 ± 0.11 | +0.19 ± 0.09 |
+  | gaze circle 16.35° alone | +0.31 ± 0.07 | +0.54 ± 0.11 | +0.11 ± 0.08 |
+  | central 5° alone | +0.14 ± 0.06 | +0.40 ± 0.11 | +0.04 ± 0.08 |
+  | central 2° alone | +0.13 ± 0.07 | +0.44 ± 0.12 | +0.07 ± 0.08 |
+
+  The weight of the 16.35° circle hardly matters: in these scenes it is about as bright as the rest of the field. A
+  central circle of 2–5° roughly halves the offset in DBL01 and brings DBL04's within its error of zero; the light steps
+  and the colours do not move (−0.06 to +0.05 mm), as expected for uniform fields. DBL02 keeps +0.40 mm. Its calibration
+  fit is the weakest (RMS 0.33 mm, issue 69), and its blocks lost presses (validation repo, issue 12). The indoor
+  scene stays high in all three (+0.19, +0.40 and +0.31 mm at 5°). Without the gaze offsets, DBL02's 5° and 2° circles
+  sat about 9° below the gaze and gave +0.71 mm, so a narrow centre needs the gaze check. So much of the scenes' ΔPD is
+  where the luminance is taken (cause A, centre against field), not the content; DBL02 and the indoor scene leave a part
+  unexplained. The scene steps were 7.5 s, short of steady state, in all three.
+- **Sweep (4 December 2026, same three recordings and settings):** circle radius 1, 2, 3, 5, 8, 12 and 16.35°, each
+  with the circle's weight 0.25, 0.5, 0.75 and 1 (1: the circle alone, no background). Scene offset, mm, at weight 1:
+
+  | Radius | DBL01 | DBL02 | DBL04 |
+  |---|---|---|---|
+  | 1° | +0.12 | +0.44 | +0.13 |
+  | 2° | +0.13 | +0.44 | +0.07 |
+  | 3° | +0.13 | +0.41 | +0.05 |
+  | 5° | +0.14 | +0.40 | +0.04 |
+  | 8° | +0.18 | +0.41 | +0.03 |
+  | 12° | +0.25 | +0.49 | +0.05 |
+  | 16.35° | +0.31 | +0.54 | +0.11 |
+
+  At every radius a lower weight (more background) raises the offset. Best over the three: 5° alone on the mean scene
+  offset (0.25 mm against 0.35 at the default 16.35°, weight 0.25), 8° alone on the RMS over the scenes (0.28 against
+  0.39). Leaving one participant out, the value chosen on the other two gave DBL01 +0.14 (default +0.31), DBL02 +0.41
+  (+0.49) and DBL04 +0.04 (+0.19), each within 0.02 mm of that participant's own best. The light steps and colours do not
+  move with the radius (−0.09 to +0.09 mm). With three participants this only places the range for the validation
+  study's own estimate (its H4, 3–8° with the background weight near 0); DBL02's offset does not depend on the radius.
+- **Next:** a centre-weighted luminance for pictures with structure (a 3–8° centre with the gaze offset applied, or a
+  weight falling with eccentricity), with its radius and weight learned as population defaults evaluated leaving each
+  participant out, not fitted on a recording's own scenes, on the validation study's data. Scripts in the session's
+  scratchpad (`i68/`), not in the repo.
+- **Status:** open (comparison and sweep done on three pilots; the luminance change not decided).
+
+### 69. Colours: ΔPD left by hue after the calibration fit
+
+- **Where:** `cwtool/calfit.py` (the colour weights `gain_r`, `gain_g`, `gain_b`, from the calibration's few colour
+  steps).
+- **Problem (3 December 2026, DBL01 and DBL02):** on the validation task's equal-luminance colour steps, ΔPD is about
+  +0.14 mm on red and blue and about −0.13 mm on cyan, green and magenta (means over both participants, 5 to 14 steps
+  each); DBL02 keeps +0.36 mm per decade of luminance over its colour steps (r 0.35). The two fits' colour weights
+  differ a lot (green 0.49 and 0.22), and DBL02's fit is the weaker one (0.30 mm against 0.21 mm).
+- **Proposal:** check whether the colour weights are determined by the calibration (their intervals; a fit with the
+  validation's colour steps held out against one with them in); more colour steps in the calibration if not.
+- **Status:** open (needs data).
+
+### 70. A run file of gaze check rows only is taken for the calibration's run file
+
+- **Where:** `cwtool/calibration.py` (`find_run_file`); through it `load_sequence`, `run_start_unix`,
+  `gazecheck._run_file`, `alignment.log_onsets`, `alignment.log_colours`, `alignment._gaze_targets` and the main
+  window's placing of the calibration from the folder.
+- **Problem (7 December 2026, a simulated validation session):** the validation task writes a second gaze check after
+  its last block, `gaze_check_end_*.csv`, in the calibration presenter's run format with gaze rows only (validation
+  open issue 18). `find_run_file` took any CSV with `onset_unix_ms` and r, g, b columns and kept the last by name, so
+  with both files in the recording's folder it took the end check: `load_sequence` failed (no light rows),
+  `run_start_unix` gave None, no light steps were found for the alignment, and the gaze check and the clock alignment
+  by saccades used the end check's places instead of the opening one's.
+- **Proposal:** take only a file with at least one row that is not a gaze row; read the end check on purpose as a
+  second gaze check later (its own finder, its offset against the opening one's: the gaze's drift over the session).
+- **Now (7 December 2026):** `find_run_file` skips a file whose rows are all phase `gaze`; `gaze_targets` still reads
+  such a file when given it. On the simulated session the calibration's run file is found (30 steps, 9 places). Test:
+  both files in one folder, and the end check alone (no run file).
+- **Status:** fixed in 2.0 (the second gaze check is not read yet).

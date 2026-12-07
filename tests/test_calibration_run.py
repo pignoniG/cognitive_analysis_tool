@@ -68,3 +68,31 @@ def test_a_gaze_check_before_the_light_steps_is_left_out_of_the_sequence_and_its
     onsets, _ = alignment.log_onsets(tmp_path)
     assert onsets == pytest.approx([1700000007.0, 1700000012.0])
     assert calibration.run_start_unix(_run_file(tmp_path / "end.csv")) == pytest.approx(1700000000.0)   # the earlier order
+
+
+def _end_gaze_check_file(path):
+    """The validation task's second gaze check, after the session's last block: the run format, gaze rows only."""
+    rows = ["# tool: test", "# sequence_name: gaze check at the end of the session (after the last block)", HEADER,
+            "0,1,128,128,128,Gaze check cue (tone),1,,0,1,1700002000000,0.2,true,gaze,,,,,,"]
+    for k, (u, v) in enumerate([(0, 0), (-1, -1), (1, 1)]):
+        rows.append(f"{1 + 3 * k},3,128,128,128,Gaze target {k + 1},{2 + k},,{1 + 3 * k},3,{1700002001000 + 3000 * k},"
+                    f"0.2,true,gaze,{u},{v},,,{u * 15},{-v * 12}")
+    path.write_text("\n".join(rows) + "\n")
+    return path
+
+
+def test_a_gaze_only_file_is_not_taken_for_the_run_file(tmp_path):
+    # it sorts after the calibration's run file; taken for it, the sequence could not be read and the gaze check would
+    # use the end check's places (open issue 70)
+    run = _gaze_first_run_file(tmp_path / "calibration_run_DBL001_vr_2026-12-07_15-00-00.csv")
+    end = _end_gaze_check_file(tmp_path / "gaze_check_end_DBL001_vr_2026-12-07_15-00-00.csv")
+    assert calibration.find_run_file(tmp_path) == run
+    assert [s.label for s in calibration.load_sequence(calibration.find_run_file(tmp_path)).steps] == ["Light", "Dark"]
+    onsets, source = alignment.log_onsets(tmp_path)
+    assert onsets == pytest.approx([1700000007.0, 1700000012.0]) and "gaze_check_end" not in source
+    assert [t.onset_unix for t in alignment._gaze_targets(type("R", (), {"folder": tmp_path, "scene_video": None})())] == \
+        pytest.approx([1700000001.0, 1700000003.0, 1700000005.0])                  # the opening check's places
+    # alone, the end check is no run file, but its places are still read when asked for
+    run.unlink()
+    assert calibration.find_run_file(tmp_path) is None
+    assert [t.direction for t in calibration.gaze_targets(end)] == pytest.approx([(0, 0), (-15, 12), (15, -12)])

@@ -334,8 +334,10 @@ RUN_FILE_MAX_BYTES = 2_000_000       # a run file is a few kilobytes; larger CSV
 
 
 def find_run_file(folder: str | Path) -> Path | None:
-    """The calibration presenter's run file in a recording's folder (a CSV with ``onset_unix_ms`` and colour columns), or None. With
-    several, the last by name: they are named by date. Hidden files and large ones are skipped."""
+    """The calibration presenter's run file in a recording's folder (a CSV with ``onset_unix_ms`` and colour columns, and
+    light steps), or None. With several, the last by name: they are named by date. Hidden files and large ones are
+    skipped, and so is a file of gaze check rows only (the validation task's second gaze check, ``gaze_check_end_*.csv``,
+    written next to its calibration run file: it has the same columns but no light steps, open issue 70)."""
     folder = Path(folder)
     if not folder.is_dir():
         return None
@@ -345,12 +347,15 @@ def find_run_file(folder: str | Path) -> Path | None:
             continue
         try:
             with open(path, newline="", encoding="utf-8") as f:
-                header = next((r for r in csv.reader(f) if r and not r[0].lstrip().startswith("#")), [])
-        except (OSError, UnicodeDecodeError):
+                rows = [r for r in csv.reader(f) if r and r[0].strip() and not r[0].lstrip().startswith("#")]
+        except (OSError, UnicodeDecodeError, csv.Error):
             continue
-        names = [h.strip().lower() for h in header]
+        names = [h.strip().lower() for h in rows[0]] if rows else []
         # the colour columns tell a calibration run from another log with onset times (the n-back log has them too)
-        if "onset_unix_ms" in names and {"r", "g", "b"} <= set(names):
+        if not ("onset_unix_ms" in names and {"r", "g", "b"} <= set(names)):
+            continue
+        phase = names.index("phase") if "phase" in names else None
+        if any(phase is None or phase >= len(r) or r[phase].strip().lower() != "gaze" for r in rows[1:]):
             found.append(path)
     return found[-1] if found else None
 
