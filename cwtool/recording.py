@@ -103,6 +103,8 @@ class Recording:
     gaze_check: Optional[dict] = None
     # The operator's gaze offset applied to ``gaze`` (deg; right, down), saved with the recording (:mod:`cwtool.gazecheck`).
     gaze_offset: Optional[tuple] = None
+    # The offset's course when it moves between two gaze checks (:func:`cwtool.gazecheck.load_course`), else None.
+    gaze_offset_course: Optional[dict] = None
 
     def __post_init__(self) -> None:
         n = len(self.time)

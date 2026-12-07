@@ -23,14 +23,17 @@ def _dot_xy(u, v, projection=None):
     return tuple(float(c) for c in proj.from_direction(15 * u, -12 * v)[0])
 
 
-def _write(folder, offset=(2.0, -1.5), lost=(), noise=0.004, moving=False, vr=True, projection=None, logged=None):
+def _write(folder, offset=(2.0, -1.5), lost=(), noise=0.004, moving=False, vr=True, projection=None, logged=None,
+           end=None, gap=20.0):
     """A recording whose video shows the gaze check's dot and whose gaze is the dot turned back by ``offset`` (deg; right,
     down), as a tracker turned on the head would see it. Places in ``lost`` show no dot. ``vr``: the run file logs the
     places' directions (else their screen places); ``projection``: where the directions fall in the video (default: FOV
-    centred), the one the recording's profile gives is ``logged`` (default: the same)."""
+    centred), the one the recording's profile gives is ``logged`` (default: the same). ``end``: a second gaze check
+    ``gap`` s after the first (its own file, gaze rows only, as the validation task writes), with the gaze this far off."""
     folder.mkdir(parents=True, exist_ok=True)
     w, h = SIZE
-    total = FIRST + 2 * len(PLACES) + 2
+    second = FIRST + 2 * len(PLACES) + gap                  # the second check's first onset
+    total = (second if end is not None else FIRST) + 2 * len(PLACES) + 2
     writer = cv2.VideoWriter(str(folder / "scene.avi"), cv2.VideoWriter_fourcc(*"MJPG"), FPS, (w, h))
     rng = np.random.default_rng(0)
     for n in range(int(total * FPS)):
@@ -38,6 +41,8 @@ def _write(folder, offset=(2.0, -1.5), lost=(), noise=0.004, moving=False, vr=Tr
         frame = np.full((h, w, 3), 128, np.uint8)
         frame[:, : w // 6] = 90                       # something in the background that does not move
         k = int((t - FIRST) // 2)
+        if end is not None and t >= second:
+            k = int((t - second) // 2)
         if 0 <= k < len(PLACES) and k not in lost:
             x, y = _dot_xy(*PLACES[k], projection)
             if moving:
@@ -53,13 +58,19 @@ def _write(folder, offset=(2.0, -1.5), lost=(), noise=0.004, moving=False, vr=Tr
         rows.append(f"{FIRST + 2 * k},2,128,128,128,Gaze target {k + 1},{(EPOCH + FIRST + 2 * k) * 1000:.0f},gaze,{u},{v},"
                     + place)
     (folder / "calibration_run_test.csv").write_text("\n".join(rows) + "\n")
+    if end is not None:
+        rows = rows[:2] + [f"{second + 2 * k},2,128,128,128,Gaze target {k + 1},{(EPOCH + second + 2 * k) * 1000:.0f},gaze,"
+                           f"{u},{v},,,{u * 15},{-v * 12}" for k, (u, v) in enumerate(PLACES)]
+        (folder / "gaze_check_end_test.csv").write_text("\n".join(rows) + "\n")
     time = np.arange(0, total, 1 / 100)
     gaze = np.full((len(time), 2), np.nan)
-    for k, (u, v) in enumerate(PLACES):
-        inside = (time >= FIRST + 2 * k + 0.3) & (time < FIRST + 2 * k + 2)
-        seen = gazecheck.shift_gaze(np.array([_dot_xy(u, v, projection)]), (-offset[0], -offset[1]),
-                                    projection or Projection.from_fov(FOV))[0]
-        gaze[inside] = seen + rng.normal(0, noise, (inside.sum(), 2))
+    checks = [(FIRST, offset)] + ([(second, end)] if end is not None else [])
+    for start, off in checks:
+        for k, (u, v) in enumerate(PLACES):
+            inside = (time >= start + 2 * k + 0.3) & (time < start + 2 * k + 2)
+            seen = gazecheck.shift_gaze(np.array([_dot_xy(u, v, projection)]), (-off[0], -off[1]),
+                                        projection or Projection.from_fov(FOV))[0]
+            gaze[inside] = seen + rng.normal(0, noise, (inside.sum(), 2))
     used = logged or projection
     profile = DeviceProfile(name="varjo", pupil_unit="mm", pupil_scale=1.0, luminance_source="display",
                             field_of_view=used.field_of_view if used else FOV, projection=used.as_tuple() if used else None)
@@ -197,3 +208,62 @@ def test_a_gaze_that_does_not_follow_the_dots_gives_no_offset(tmp_path):
 def test_a_gaze_that_follows_the_dots_is_said_to(tmp_path):
     result, _ = gazecheck.check(_write(tmp_path / "rec"))
     assert result.followed and result.follow == pytest.approx(1.0, abs=0.1)
+
+
+def _middle(start):
+    return EPOCH + start + len(PLACES)                         # the middle of a check's nine 2 s places
+
+
+def test_a_second_gaze_check_gives_the_drift(tmp_path):
+    rec = _write(tmp_path / "rec", offset=(2.0, -1.5), end=(3.0, -1.0))
+    first, _ = gazecheck.check(rec)
+    assert first.source == "calibration_run_test.csv" and first.end.source == "gaze_check_end_test.csv"
+    assert first.end.found == 9 and first.end.offset_deg == pytest.approx((3.0, -1.0), abs=0.3)
+    drift = first.drift()
+    assert drift.change_deg == pytest.approx((1.0, 0.5), abs=0.3) and drift.interpolated
+    assert drift.start_unix == pytest.approx(_middle(FIRST)) and drift.minutes == pytest.approx((18 + 20) / 60, abs=0.01)
+    assert "drift to the second gaze check" in first.summary() and "moved linearly" in first.summary()
+    import json
+    saved = json.loads(json.dumps(first.as_dict()))
+    assert saved["drift"]["interpolated"] and saved["end"]["found"] == 9
+
+
+def test_a_small_drift_is_interpolated_between_the_checks(tmp_path):
+    rec = _write(tmp_path / "rec", offset=(2.0, -1.5), end=(3.0, -1.0))
+    first, _ = gazecheck.check(rec)
+    total = first.total_offset_deg()
+    end = gazecheck.end_offset(first, total)
+    assert end[0] == pytest.approx(first.end.total_offset_deg())
+    gazecheck.save_offset(rec.folder, total, "gaze check", confirmed=True, end=end)
+    course = gazecheck.load_course(rec.folder)
+    assert course["start_unix"] == pytest.approx(_middle(FIRST), abs=0.01)
+    moved = gazecheck.apply_offset(rec)
+    assert moved.gaze_offset_course is not None and any("linearly" in n for n in moved.notes)
+    # each check is read with the offset at its time: both are left on their dots
+    again, _ = gazecheck.check(moved)
+    assert again.applied_deg == pytest.approx(total, abs=0.05)
+    assert again.end.applied_deg == pytest.approx(end[0], abs=0.05)
+    assert again.error_before_deg < 0.5 and again.end.error_before_deg < 0.5
+    # halfway between the checks, the offset is halfway
+    half = (course["start_unix"] + course["end_unix"]) / 2
+    assert gazecheck.applied_at(moved, half) == pytest.approx(tuple((a + b) / 2 for a, b in zip(total, end[0])), abs=0.002)
+    # an operator's change to the first offset moves the second by as much
+    nudged = gazecheck.end_offset(first, (total[0] + 0.5, total[1]))
+    assert nudged[0] == pytest.approx((end[0][0] + 0.5, end[0][1]))
+
+
+def test_a_large_drift_keeps_the_first_offset(tmp_path):
+    rec = _write(tmp_path / "rec", offset=(2.0, -1.5), end=(6.0, 1.5))
+    first, _ = gazecheck.check(rec)
+    drift = first.drift()
+    assert drift.size_deg == pytest.approx(5.0, abs=0.4) and not drift.interpolated
+    assert "only the first offset is used" in first.summary()
+    assert gazecheck.end_offset(first, first.total_offset_deg()) is None
+    gazecheck.save_offset(rec.folder, first.total_offset_deg(), "gaze check", end=None)
+    assert gazecheck.load_course(rec.folder) is None
+    assert gazecheck.apply_offset(rec).gaze_offset_course is None
+
+
+def test_without_a_second_check_there_is_no_drift(tmp_path):
+    first, _ = gazecheck.check(_write(tmp_path / "rec"))
+    assert first.end is None and first.drift() is None and "drift" not in first.summary()

@@ -1216,7 +1216,8 @@ class MainWindow(QMainWindow):
         found = check.total_offset_deg() if check is not None else None
         source = "gaze check" if found is not None and all(abs(a - b) < 0.005 for a, b in zip(found, dialog.offset())) \
             else "operator"
-        gazecheck.save_offset(rec.folder, dialog.offset(), source, confirmed=True)
+        gazecheck.save_offset(rec.folder, dialog.offset(), source, confirmed=True,
+                              end=gazecheck.end_offset(check, dialog.offset()))
         if dialog.projection() is not None and rec.separate_video_clock:
             from cwtool.devices import quest
             quest.save_projection(rec.folder, dialog.projection())
@@ -1254,6 +1255,9 @@ class MainWindow(QMainWindow):
             return
         dx, dy = rec.gaze_offset or (0.0, 0.0)
         value = f"{dx:+.2f}° right, {dy:+.2f}° down" if (dx, dy) != (0.0, 0.0) else "none"
+        if rec.gaze_offset_course is not None:
+            ex, ey = rec.gaze_offset_course["end_deg"]
+            value += f", moving to {ex:+.2f}°, {ey:+.2f}° at the second gaze check"
         state = " (confirmed)" if gazecheck.offset_confirmed(rec.folder) else ""
         self.gaze_offset_label.setText(f"Gaze offset: {value}{state}")
 

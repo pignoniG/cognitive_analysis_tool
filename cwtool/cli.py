@@ -117,7 +117,8 @@ def main(argv: list[str] | None = None) -> int:
         rec = replace(rec, gaze_check=checked.as_dict())
         print(checked.summary())
         if args.save_gaze_offset and not args.gaze_offset and checked.total_offset_deg() is not None:
-            print(f"saved {gazecheck.save_offset(rec.folder, checked.total_offset_deg(), 'gaze check')}; it applies "
+            total = checked.total_offset_deg()
+            print(f"saved {gazecheck.save_offset(rec.folder, total, 'gaze check', end=gazecheck.end_offset(checked, total))}; it applies "
                   "from the next run (the video is analysed again with the moved gaze)")
         if args.save_projection:
             if checked.projection is not None and rec.separate_video_clock:

@@ -2009,4 +2009,27 @@ is revised; they remain in the git history of this file.
 - **Now (7 December 2026):** `find_run_file` skips a file whose rows are all phase `gaze`; `gaze_targets` still reads
   such a file when given it. On the simulated session the calibration's run file is found (30 steps, 9 places). Test:
   both files in one folder, and the end check alone (no run file).
-- **Status:** fixed in 2.0 (the second gaze check is not read yet).
+- **Status:** fixed in 2.0; the second gaze check is now read (issue 71).
+
+### 71. The gaze's drift over the session: the second gaze check
+
+- **Where:** `cwtool/gazecheck.py` (`check`, `GazeCheck.end`, `GazeCheck.drift`, `Drift`, `end_offset`, `save_offset`,
+  `load_course`, `apply_offset`, `applied_at`, `MAX_DRIFT_INTERPOLATED`), `cwtool/calibration.py`
+  (`find_end_gaze_check`), the gaze correction's confirming (`main_window._gaze_window_closed`), `--save-gaze-offset`,
+  the export (`gaze offset course`).
+- **Problem (7 December 2026):** the validation task repeats the gaze check after its last block (validation open issue
+  18), about 25 minutes after the first; a tracker or headset that settles on the head moves the gaze's offset over
+  the session, and one offset from the first check does not say how much.
+- **Now (7 December 2026):** found from the folder, the second check is checked as the first (`GazeCheck.end`), and the
+  two total offsets give the drift (size, direction, minutes between the checks' middles), in the gaze check's summary,
+  the gaze correction's notes and the export. When the drift is at most 2° (`MAX_DRIFT_INTERPOLATED`), confirming the
+  gaze correction (or `--save-gaze-offset`) saves the offset with an end (`end` and `start_unix` in
+  `cwtool_gaze_offset.json`): on reading, each sample's offset moves linearly from the first check's middle to the
+  second's, held before and after; the operator's change to the first offset in the gaze correction moves the second by
+  as much. A larger drift is taken as the tracker having moved at some moment, not slowly: only the first offset is
+  saved, and the drift is reported. The samples are placed by their Unix time as read, before the alignment (seconds
+  off, against checks about 25 minutes apart: at most a few hundredths of a degree). Tests: the drift measured, a small
+  one interpolated (both checks then on their dots, the middle halfway), a large one not, none without a second check.
+- **Proposal:** check the 2° limit on the pilots' drifts; when the drift is large, find when the tracker moved (a step
+  in the gaze during the rests) and use the second offset after it.
+- **Status:** done in 2.0 (the limit to be checked on data).

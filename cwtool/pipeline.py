@@ -825,6 +825,7 @@ def export(result: Result, rec: Recording, params: Parameters, out_dir: Path, tr
         "log alignment": rec.log_alignment,
         "gaze check": rec.gaze_check,
         "gaze offset (deg, right, down)": list(rec.gaze_offset) if rec.gaze_offset else None,
+        "gaze offset course": rec.gaze_offset_course,
         "files": [q.name for q in paths] + [p.name],
         "cwtool": __version__,
     }, indent=2))

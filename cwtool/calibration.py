@@ -333,30 +333,46 @@ def gaze_targets(path: str | Path) -> list[GazeTarget]:
 RUN_FILE_MAX_BYTES = 2_000_000       # a run file is a few kilobytes; larger CSVs are not read to look for one
 
 
+def _run_format(path: Path) -> Optional[str]:
+    """What a CSV in the calibration presenter's run format holds: "run" (light steps, maybe a gaze check too), "gaze" (gaze
+    check rows only: the validation task's second gaze check, ``gaze_check_end_*.csv``) or None (not a run file)."""
+    if path.name.startswith(".") or path.stat().st_size > RUN_FILE_MAX_BYTES:
+        return None
+    try:
+        with open(path, newline="", encoding="utf-8") as f:
+            rows = [r for r in csv.reader(f) if r and r[0].strip() and not r[0].lstrip().startswith("#")]
+    except (OSError, UnicodeDecodeError, csv.Error):
+        return None
+    names = [h.strip().lower() for h in rows[0]] if rows else []
+    # the colour columns tell a calibration run from another log with onset times (the n-back log has them too)
+    if not ("onset_unix_ms" in names and {"r", "g", "b"} <= set(names)) or len(rows) < 2:
+        return None
+    phase = names.index("phase") if "phase" in names else None
+    if any(phase is None or phase >= len(r) or r[phase].strip().lower() != "gaze" for r in rows[1:]):
+        return "run"
+    return "gaze"
+
+
 def find_run_file(folder: str | Path) -> Path | None:
     """The calibration presenter's run file in a recording's folder (a CSV with ``onset_unix_ms`` and colour columns, and
     light steps), or None. With several, the last by name: they are named by date. Hidden files and large ones are
     skipped, and so is a file of gaze check rows only (the validation task's second gaze check, ``gaze_check_end_*.csv``,
-    written next to its calibration run file: it has the same columns but no light steps, open issue 70)."""
+    written next to its calibration run file: it has the same columns but no light steps, open issue 70; see
+    :func:`find_end_gaze_check`)."""
     folder = Path(folder)
     if not folder.is_dir():
         return None
-    found = []
-    for path in sorted(folder.glob("*.csv")):
-        if path.name.startswith(".") or path.stat().st_size > RUN_FILE_MAX_BYTES:
-            continue
-        try:
-            with open(path, newline="", encoding="utf-8") as f:
-                rows = [r for r in csv.reader(f) if r and r[0].strip() and not r[0].lstrip().startswith("#")]
-        except (OSError, UnicodeDecodeError, csv.Error):
-            continue
-        names = [h.strip().lower() for h in rows[0]] if rows else []
-        # the colour columns tell a calibration run from another log with onset times (the n-back log has them too)
-        if not ("onset_unix_ms" in names and {"r", "g", "b"} <= set(names)):
-            continue
-        phase = names.index("phase") if "phase" in names else None
-        if any(phase is None or phase >= len(r) or r[phase].strip().lower() != "gaze" for r in rows[1:]):
-            found.append(path)
+    found = [p for p in sorted(folder.glob("*.csv")) if _run_format(p) == "run"]
+    return found[-1] if found else None
+
+
+def find_end_gaze_check(folder: str | Path) -> Path | None:
+    """A second gaze check's run file in a recording's folder (the run format with gaze check rows only, as the validation
+    task writes after its last block, ``gaze_check_end_*.csv``), or None. With several, the last by name."""
+    folder = Path(folder)
+    if not folder.is_dir():
+        return None
+    found = [p for p in sorted(folder.glob("*.csv")) if _run_format(p) == "gaze"]
     return found[-1] if found else None
 
 

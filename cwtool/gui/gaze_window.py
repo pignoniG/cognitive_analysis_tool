@@ -123,6 +123,8 @@ class GazeCorrection(QDialog):
         else:
             notes.append(check.summary())
             notes += check.notes
+            if check.end is not None:
+                notes += [f"Second gaze check: {n}" for n in check.end.notes]
         if self.measured is not None:
             notes.append(f"The capture's projection measured from the dots ({self.measured.describe()}) is drawn here and "
                          "saved on confirming.")
